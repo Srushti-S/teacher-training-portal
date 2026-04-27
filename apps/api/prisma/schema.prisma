@@ -1,0 +1,219 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+
+
+enum Role {
+  TEACHER
+  DISTRICT_OFFICER
+  TRAINER
+  COORDINATOR
+}
+
+enum Group {
+  SECONDARY
+  HIGHER_SECONDARY
+}
+
+enum TrainingType {
+  YEARS_12
+  YEARS_24
+}
+
+enum BatchStatus {
+  DRAFT
+  OPEN
+  CONFIRMED
+  COMPLETED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  phone       String   @unique
+  passwordHash String
+  role        Role
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  teacher     Teacher?
+  officer     DistrictOfficer?
+  trainer     Trainer?
+  coordinator Coordinator?
+
+  @@map("users")
+}
+
+
+model Teacher {
+  id              String       @id @default(cuid())
+  userId          String       @unique
+  user            User         @relation(fields: [userId], references: [id])
+
+  // From DTE server
+  dteId           String       @unique   // DTE employee ID
+  name            String
+  district        String
+  school          String
+  joiningDate     DateTime
+  serviceYears    Int          // computed from joiningDate
+
+  group           Group
+  trainingType    TrainingType // derived from serviceYears (12 or 24)
+
+  emailVerified   Boolean      @default(false)
+  phoneVerified   Boolean      @default(false)
+
+  registration    Registration?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@map("teachers")
+}
+
+
+model Registration {
+  id            String        @id @default(cuid())
+  teacherId     String        @unique
+  teacher       Teacher       @relation(fields: [teacherId], references: [id])
+
+  batchId       String?
+  batch         Batch?        @relation(fields: [batchId], references: [id])
+
+  paymentStatus PaymentStatus @default(PENDING)
+  paymentId     String?       // Razorpay payment ID
+  receiptUrl    String?
+  receiptNo     String?       @unique
+
+  registeredAt  DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@map("registrations")
+}
+
+
+model Batch {
+  id            String      @id @default(cuid())
+  name          String
+  district      String
+  group         Group
+  trainingType  TrainingType
+  status        BatchStatus  @default(DRAFT)
+
+  startDate     DateTime
+  endDate       DateTime
+  maxCapacity   Int
+
+  trainerId     String?
+  trainer       Trainer?     @relation(fields: [trainerId], references: [id])
+
+  coordinatorId String?
+  coordinator   Coordinator? @relation(fields: [coordinatorId], references: [id])
+
+  centerId      String?
+  center        TrainingCenter? @relation(fields: [centerId], references: [id])
+
+  registrations Registration[]
+  attendances   Attendance[]
+  createdById   String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@map("batches")
+}
+
+
+model TrainingCenter {
+  id       String  @id @default(cuid())
+  name     String
+  address  String
+  district String
+  capacity Int
+  batches  Batch[]
+
+  @@map("training_centers")
+}
+
+// ─── Trainer ─────────────────────────────────────────────────────────
+
+model Trainer {
+  id      String  @id @default(cuid())
+  userId  String  @unique
+  user    User    @relation(fields: [userId], references: [id])
+  name    String
+  district String
+  batches Batch[]
+
+  @@map("trainers")
+}
+
+
+model Coordinator {
+  id      String  @id @default(cuid())
+  userId  String  @unique
+  user    User    @relation(fields: [userId], references: [id])
+  name    String
+  district String
+  batches Batch[]
+
+  @@map("coordinators")
+}
+
+
+model DistrictOfficer {
+  id       String @id @default(cuid())
+  userId   String @unique
+  user     User   @relation(fields: [userId], references: [id])
+  name     String
+  district String
+
+  @@map("district_officers")
+}
+
+
+model Attendance {
+  id           String           @id @default(cuid())
+  batchId      String
+  batch        Batch            @relation(fields: [batchId], references: [id])
+  teacherId    String
+  date         DateTime         @db.Date
+  status       AttendanceStatus @default(ABSENT)
+  markedById   String
+  markedAt     DateTime         @default(now())
+
+  @@unique([batchId, teacherId, date])
+  @@map("attendances")
+}
+
+
+model Otp {
+  id        String   @id @default(cuid())
+  target    String   // email or phone
+  code      String
+  type      String   // "EMAIL" | "PHONE"
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("otps")
+}
